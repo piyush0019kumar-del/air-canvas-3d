@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Air Canvas to 3D Converter</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- ── Three.js (r158) ─────────────────────────────────────────── -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/exporters/GLTFExporter.js"></script>
+
+  <!-- ── MediaPipe Hands ─────────────────────────────────────────── -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+<!-- ──────────────────────────────────────────────────────────────── -->
+<!--  LOADING OVERLAY                                                 -->
+<!-- ──────────────────────────────────────────────────────────────── -->
+<div id="loadingOverlay">
+  <div class="spinner"></div>
+  <p id="loadingMsg">Initializing MediaPipe Hands…</p>
+</div>
+
+<!-- ──────────────────────────────────────────────────────────────── -->
+<!--  APP SHELL                                                       -->
+<!-- ──────────────────────────────────────────────────────────────── -->
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#00ff88" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+    </svg>
+    <h1>Air Canvas to 3D Converter</h1>
+    <span class="tagline">Draw in the air · Convert to 3D</span>
+  </header>
+
+  <!-- ── Main two-panel grid ── -->
+  <div class="main">
+
+    <!-- ────────────────────────────────────────────
+         LEFT PANEL: Webcam + Drawing Canvas
+    ──────────────────────────────────────────────── -->
+    <div class="panel" id="drawPanel">
+      <div class="panel-header">
+        <span class="panel-title">✋ Air Canvas</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="gestureLabel" style="font-size:0.75rem;color:var(--text-dim);">No hand detected</span>
+          <div class="status-dot" id="trackDot"></div>
+        </div>
+      </div>
+
+      <div class="canvas-container">
+        <!-- Live webcam feed -->
+        <video id="webcam" autoplay playsinline muted></video>
+        <!-- Drawing overlay -->
+        <canvas id="drawingCanvas"></canvas>
+      </div>
+
+      <!-- Drawing toolbar -->
+      <div class="toolbar">
+        <button id="btnStartDraw" class="btn-primary">▶ Start Drawing</button>
+        <button id="btnStopDraw" disabled>⏸ Stop Drawing</button>
+        <button id="btnClear" class="btn-danger">✕ Clear</button>
+        <button id="btnSaveSketch" class="btn-info">💾 Save Sketch</button>
+
+        <!-- Stroke colour swatches -->
+        <div class="color-swatch-row" style="margin-left:auto;">
+          <span style="font-size:0.75rem;color:var(--text-dim);">Color:</span>
+          <div class="color-swatch selected" data-color="#00ff88" style="background:#00ff88;" title="Green"></div>
+          <div class="color-swatch" data-color="#58a6ff" style="background:#58a6ff;" title="Blue"></div>
+          <div class="color-swatch" data-color="#ff7b72" style="background:#ff7b72;" title="Red"></div>
+          <div class="color-swatch" data-color="#f0c040" style="background:#f0c040;" title="Yellow"></div>
+          <div class="color-swatch" data-color="#e040fb" style="background:#e040fb;" title="Purple"></div>
+          <div class="color-swatch" data-color="#ffffff" style="background:#ffffff;" title="White"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ────────────────────────────────────────────
+         RIGHT PANEL: 3D Preview
+    ──────────────────────────────────────────────── -->
+    <div class="panel" id="viewPanel">
+      <div class="panel-header">
+        <span class="panel-title">🧊 3D Preview</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="meshCount" style="font-size:0.75rem;color:var(--text-dim);">0 strokes</span>
+          <div class="status-dot" id="renderDot"></div>
+        </div>
+      </div>
+
+      <div id="threeContainer">
+        <!-- Three.js renderer attaches its canvas here -->
+        <span class="viewer-hint">Drag to rotate · Scroll to zoom · Right-drag to pan</span>
+      </div>
+
+      <!-- 3D toolbar -->
+      <div class="toolbar">
+        <button id="btnConvert" class="btn-primary">⚡ Convert to 3D</button>
+        <button id="btnResetCam">🎯 Reset Camera</button>
+        <button id="btnClear3D" class="btn-danger">✕ Clear 3D</button>
+        <button id="btnExportGLTF" class="btn-info" style="margin-left:auto;">⬇ Export GLTF</button>
+      </div>
+    </div>
+
+  </div><!-- /.main -->
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <span id="statusMsg">Ready. Grant camera access to begin.</span>
+    <span class="stroke-count">Strokes: <strong id="strokeCountDisplay">0</strong></span>
+    <span class="stroke-count">Points: <strong id="pointCountDisplay">0</strong></span>
+  </div>
+
+</div><!-- /.app -->
+
+<!-- Toast notification -->
+<div id="toast"></div>
+
+<!-- ──────────────────────────────────────────────────────────────── -->
+<!--  APPLICATION LOGIC                                               -->
+<!-- ──────────────────────────────────────────────────────────────── -->
+<script type="module">
+import { HandTracker }    from './modules/handTracking.js';
+import { CanvasDrawer }   from './modules/canvasDraw.js';
+import { StrokeProcessor } from './modules/strokeProcessor.js';
+import { ThreeRenderer }  from './modules/threeRenderer.js';
+
+// ── DOM References ──────────────────────────────────────────────────
+const video          = document.getElementById('webcam');
+const drawingCanvas  = document.getElementById('drawingCanvas');
+const threeContainer = document.getElementById('threeContainer');
+
+const btnStartDraw   = document.getElementById('btnStartDraw');
+const btnStopDraw    = document.getElementById('btnStopDraw');
+const btnClear       = document.getElementById('btnClear');
+const btnSaveSketch  = document.getElementById('btnSaveSketch');
+const btnConvert     = document.getElementById('btnConvert');
+const btnResetCam    = document.getElementById('btnResetCam');
+const btnClear3D     = document.getElementById('btnClear3D');
+const btnExportGLTF  = document.getElementById('btnExportGLTF');
+
+const statusMsg          = document.getElementById('statusMsg');
+const strokeCountDisplay = document.getElementById('strokeCountDisplay');
+const pointCountDisplay  = document.getElementById('pointCountDisplay');
+const gestureLabel       = document.getElementById('gestureLabel');
+const trackDot           = document.getElementById('trackDot');
+const renderDot          = document.getElementById('renderDot');
+const meshCount          = document.getElementById('meshCount');
+const loadingOverlay     = document.getElementById('loadingOverlay');
+const loadingMsg         = document.getElementById('loadingMsg');
+const toast              = document.getElementById('toast');
+
+// ── State ────────────────────────────────────────────────────────────
+let isDrawingEnabled = false;   // Whether user has pressed "Start Drawing"
+let prevIndexRaised  = false;   // Track edge to start/end strokes automatically
+let selectedColor    = '#00ff88';
+let toastTimer       = null;
+
+// ── Module Instances ────────────────────────────────────────────────
+const drawer   = new CanvasDrawer(drawingCanvas);
+const renderer = new ThreeRenderer(threeContainer);
+
+// ── Helpers ──────────────────────────────────────────────────────────
+
+function setStatus(msg, type = '') {
+  statusMsg.className = type;
+  statusMsg.textContent = msg;
+}
+
+function showToast(msg, duration = 2500) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
+}
+
+function updateCounts() {
+  const strokes = drawer.getStrokes();
+  const total   = strokes.reduce((n, s) => n + s.length, 0);
+  strokeCountDisplay.textContent = strokes.length;
+  pointCountDisplay.textContent  = total;
+}
+
+/** Sync canvas size to its display size every frame (handles resize). */
+function syncCanvasSize() {
+  const container = drawingCanvas.parentElement;
+  if (
+    drawingCanvas.width  !== container.clientWidth ||
+    drawingCanvas.height !== container.clientHeight
+  ) {
+    drawingCanvas.width  = container.clientWidth;
+    drawingCanvas.height = container.clientHeight;
+  }
+}
+
+// ── Colour Selection ────────────────────────────────────────────────
+document.querySelectorAll('.color-swatch').forEach((swatch) => {
+  swatch.addEventListener('click', () => {
+    document.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    swatch.classList.add('selected');
+    selectedColor = swatch.dataset.color;
+    drawer.strokeColor   = selectedColor;
+    drawer.ctx.shadowColor = selectedColor;
+    showToast(`Color: ${selectedColor}`);
+  });
+});
+
+// ── Hand Tracking Callback ────────────────────────────────────────────
+/**
+ * Called every camera frame with the detected landmarks (or null).
+ * Maps normalized MediaPipe coordinates → canvas pixel coordinates.
+ * Automatically starts/ends strokes based on index finger state.
+ */
+function onLandmarks(landmarks) {
+  if (!landmarks) {
+    gestureLabel.textContent = 'No hand detected';
+    trackDot.classList.remove('active');
+    drawer.setCursorPos(null);
+    if (isDrawingEnabled && prevIndexRaised) {
+      drawer.endStroke();
+      prevIndexRaised = false;
+    }
+    return;
+  }
+
+  trackDot.classList.add('active');
+
+  const indexRaised = HandTracker.isIndexFingerRaised(landmarks);
+  const tipNorm     = HandTracker.getIndexTip(landmarks);
+
+  // Convert normalized (0–1) to pixel coordinates on the canvas.
+  // Note: MediaPipe x=0 is left; we mirror the video, so we flip x.
+  const px = (1 - tipNorm.x) * drawingCanvas.width;
+  const py = tipNorm.y * drawingCanvas.height;
+
+  drawer.setCursorPos({ x: px, y: py });
+
+  if (isDrawingEnabled) {
+    if (indexRaised) {
+      gestureLabel.textContent = '✏️ Drawing';
+      gestureLabel.style.color  = selectedColor;
+      if (!prevIndexRaised) {
+        // Rising edge: start a new stroke
+        drawer.startStroke();
+      }
+      drawer.addPoint(px, py);
+    } else {
+      gestureLabel.textContent = '✋ Raised fist (idle)';
+      gestureLabel.style.color  = 'var(--text-dim)';
+      if (prevIndexRaised) {
+        // Falling edge: end the current stroke
+        drawer.endStroke();
+        updateCounts();
+      }
+    }
+  } else {
+    gestureLabel.textContent  = indexRaised ? '☝️ Index up' : '✋ Hand visible';
+    gestureLabel.style.color  = 'var(--text-dim)';
+  }
+
+  prevIndexRaised = indexRaised;
+}
+
+// ── Main Render Loop ─────────────────────────────────────────────────
+function loop() {
+  requestAnimationFrame(loop);
+  syncCanvasSize();
+  drawer.render();
+  updateCounts();
+}
+
+// ── Button Handlers ───────────────────────────────────────────────────
+
+btnStartDraw.addEventListener('click', () => {
+  isDrawingEnabled = true;
+  btnStartDraw.disabled = true;
+  btnStopDraw.disabled  = false;
+  setStatus('Drawing enabled — raise your index finger to draw.', 'success');
+  showToast('Drawing started ✏️');
+});
+
+btnStopDraw.addEventListener('click', () => {
+  isDrawingEnabled = false;
+  drawer.endStroke();
+  btnStartDraw.disabled = false;
+  btnStopDraw.disabled  = true;
+  setStatus('Drawing stopped.', 'info');
+  showToast('Drawing stopped');
+  updateCounts();
+});
+
+btnClear.addEventListener('click', () => {
+  isDrawingEnabled = false;
+  drawer.clear();
+  btnStartDraw.disabled = false;
+  btnStopDraw.disabled  = true;
+  setStatus('Canvas cleared.', 'info');
+  showToast('Canvas cleared ✕');
+  updateCounts();
+});
+
+btnSaveSketch.addEventListener('click', () => {
+  const strokes = drawer.getStrokes();
+  if (strokes.length === 0) {
+    showToast('Nothing to save yet!');
+    return;
+  }
+  StrokeProcessor.downloadJSON(strokes);
+  setStatus('Sketch saved as JSON.', 'success');
+  showToast('Sketch saved 💾');
+});
+
+btnConvert.addEventListener('click', () => {
+  const rawStrokes = drawer.getStrokes();
+  if (rawStrokes.length === 0) {
+    showToast('Draw something first!');
+    setStatus('No strokes to convert.', 'error');
+    return;
+  }
+
+  setStatus('Processing strokes…', 'info');
+
+  // Slight async to let the UI update before heavy work
+  requestAnimationFrame(() => {
+    const { strokes: normalized } = StrokeProcessor.process(rawStrokes, {
+      smoothWindow: 7,
+      minDist: 3,
+    });
+
+    renderer.renderStrokes(normalized, { color: selectedColor });
+
+    const n = normalized.length;
+    meshCount.textContent = `${n} stroke${n !== 1 ? 's' : ''}`;
+    renderDot.classList.add('active');
+
+    setStatus(`Converted ${n} stroke(s) to 3D successfully!`, 'success');
+    showToast(`3D model ready — ${n} tube(s) rendered ⚡`);
+  });
+});
+
+btnResetCam.addEventListener('click', () => {
+  renderer.resetCamera();
+  showToast('Camera reset 🎯');
+});
+
+btnClear3D.addEventListener('click', () => {
+  renderer.clearStrokes();
+  meshCount.textContent = '0 strokes';
+  renderDot.classList.remove('active');
+  setStatus('3D view cleared.', 'info');
+  showToast('3D cleared ✕');
+});
+
+btnExportGLTF.addEventListener('click', () => {
+  renderer.exportGLTF();
+  showToast('Exporting GLTF… ⬇');
+});
+
+// ── Keyboard shortcuts ───────────────────────────────────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  switch (e.key.toLowerCase()) {
+    case 's': btnStartDraw.disabled || btnStartDraw.click(); break;
+    case 'x': btnStopDraw.disabled  || btnStopDraw.click();  break;
+    case 'c': btnClear.click(); break;
+    case 'v': btnConvert.click(); break;
+  }
+});
+
+// ── Startup ───────────────────────────────────────────────────────────
+(async function main() {
+  try {
+    // 1. Start the 2D animation loop immediately
+    loop();
+
+    // 2. Init Three.js renderer
+    renderer.init();
+
+    // 3. Init hand tracker (this requests webcam access)
+    loadingMsg.textContent = 'Requesting camera access…';
+    const tracker = new HandTracker(video, onLandmarks);
+    await tracker.init();
+
+    // 4. Hide loading overlay
+    loadingOverlay.classList.add('hidden');
+    setStatus('Ready — press Start Drawing and raise your index finger.', 'success');
+
+  } catch (err) {
+    loadingMsg.textContent = `Error: ${err.message}`;
+    console.error(err);
+    setStatus('Initialization failed. Check console.', 'error');
+  }
+})();
+</script>
+
+</body>
+</html>
