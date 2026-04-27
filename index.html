@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Air Canvas → 3D Converter</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- MediaPipe Hands (UMD via CDN — exposes globals) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <!-- Three.js importmap (ES modules) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+
+  <!-- ═══ Header ═══════════════════════════════════════════════════ -->
+  <header>
+    <h1>✋ Air Canvas → 3D Converter</h1>
+    <p class="subtitle">Draw in the air with your index finger · convert to interactive 3D</p>
+  </header>
+
+  <!-- ═══ Main two-panel layout ════════════════════════════════════ -->
+  <main>
+
+    <!-- ── Left panel: webcam + drawing ─────────────────────────── -->
+    <section class="panel" id="draw-panel">
+      <h2>🎨 Air Canvas</h2>
+
+      <!-- Stacked canvas container (video → hand overlay → draw overlay) -->
+      <div class="canvas-container" id="canvas-container">
+        <video id="webcam" autoplay muted playsinline></video>
+        <canvas id="hand-canvas"></canvas><!-- MediaPipe landmark overlay -->
+        <canvas id="draw-canvas"></canvas><!-- User drawing overlay -->
+
+        <!-- Camera / model status -->
+        <div class="status-badge">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-text">Initializing…</span>
+        </div>
+
+        <!-- Live gesture indicator -->
+        <div class="finger-indicator" id="finger-indicator">🤚</div>
+      </div>
+
+      <!-- Drawing controls -->
+      <div class="controls">
+        <div class="control-row">
+          <button id="btn-start"  class="btn btn-primary">▶ Start Drawing</button>
+          <button id="btn-stop"   class="btn btn-secondary" disabled>⏹ Stop Drawing</button>
+          <button id="btn-clear"  class="btn btn-danger">🗑 Clear</button>
+          <button id="btn-undo"   class="btn btn-secondary">↩ Undo</button>
+        </div>
+        <div class="control-row">
+          <label class="control-label">
+            Color:
+            <input type="color" id="color-picker" value="#00ff88" />
+          </label>
+          <label class="control-label">
+            Stroke: <span id="size-value">4</span>px
+            <input type="range" id="stroke-size" min="1" max="20" value="4" />
+          </label>
+        </div>
+        <div class="control-row">
+          <button id="btn-save"    class="btn btn-accent">💾 Save Sketch</button>
+          <button id="btn-convert" class="btn btn-3d">🔮 Convert to 3D</button>
+        </div>
+      </div>
+
+      <!-- Live stroke stats -->
+      <div class="info-bar">
+        <span>Strokes: <strong id="stroke-count">0</strong></span>
+        <span>Points: <strong id="point-count">0</strong></span>
+        <span id="draw-status">☝️ Raise index finger to draw</span>
+      </div>
+    </section>
+
+    <!-- ── Right panel: Three.js 3D viewer ──────────────────────── -->
+    <section class="panel" id="viewer-panel">
+      <h2>🔮 3D Viewer</h2>
+
+      <div class="canvas-container">
+        <canvas id="three-canvas"></canvas>
+
+        <!-- Placeholder shown before first conversion -->
+        <div class="viewer-hint" id="viewer-hint">
+          <p>👆 Draw something on the left</p>
+          <p>then click <strong>Convert to 3D</strong></p>
+        </div>
+      </div>
+
+      <!-- 3D controls -->
+      <div class="controls">
+        <div class="control-row">
+          <button id="btn-export-gltf" class="btn btn-accent" disabled>📦 Export GLTF</button>
+          <button id="btn-clear-3d"    class="btn btn-danger"  disabled>🗑 Clear 3D</button>
+        </div>
+        <div class="control-row">
+          <label class="control-label">
+            Tube radius: <span id="tube-radius-value">0.025</span>
+            <input type="range" id="tube-radius" min="1" max="30" value="5" />
+          </label>
+        </div>
+        <p class="viewer-hint-text">🖱 Drag to rotate · Scroll to zoom · Right-drag to pan</p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast notification container -->
+  <div id="toast-container"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
