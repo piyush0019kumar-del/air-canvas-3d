@@ -6,7 +6,7 @@
  * Pipeline per stroke:
  *   1. Downsample  – keep ≤200 representative points
  *   2. Smooth      – Chaikin corner-cutting (3 passes)
- *   3. Normalise   – map pixels → [-1, 1] with Y flipped
+ *   3. Normalize   – map pixels → [-1, 1] with Y flipped
  *   4. Lift to 3D  – z = 0 for all points
  *   5. CatmullRomCurve3 – smooth spline through the 3D points
  *   6. TubeGeometry – extrude the curve into a solid tube mesh
@@ -42,7 +42,7 @@ function _strokeToMesh(stroke, cw, ch, tubeRadius) {
   pts     = smoothPoints(pts, 3);
   if (pts.length < 2) return null;
 
-  // 3 – normalise to [-1, 1]
+  // 3 – normalize to [-1, 1]
   const norm = normalizePoints(pts, cw, ch);
 
   // 4 – lift to 3-D (z = 0)

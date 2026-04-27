@@ -57,10 +57,10 @@ export function downsamplePoints(points, maxPoints = 300) {
   return result;
 }
 
-// ── Coordinate normalisation ────────────────────────────────────
+// ── Coordinate normalization ────────────────────────────────────
 
 /**
- * Normalise pixel coordinates to the range [-1, 1] for both axes.
+ * Normalize pixel coordinates to the range [-1, 1] for both axes.
  * Y is flipped so that "up" on the canvas maps to positive Y in 3-D space.
  *
  * @param {Array<{x,y}>} points
